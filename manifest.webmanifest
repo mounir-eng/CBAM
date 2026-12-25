@@ -1,0 +1,23 @@
+{
+  "name": "CBAM TRACE – Fertilizers Edition",
+  "short_name": "CBAM TRACE",
+  "description": "Application locale de traçabilité carbone et préparation CBAM pour les engrais.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f4f7f9",
+  "theme_color": "#12324a",
+  "lang": "fr",
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
