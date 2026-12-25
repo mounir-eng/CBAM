@@ -1,67 +1,119 @@
 <!doctype html>
 <html lang="fr">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>CBAM TRACE — Fertilizers Edition</title>
-  <link rel="manifest" href="./manifest.webmanifest" />
-  <link rel="stylesheet" href="./styles.css" />
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#12324a"><meta name="description" content="CBAM TRACE – traçabilité carbone et préparation à la vérification pour les producteurs d'engrais.">
+<link rel="manifest" href="./manifest.webmanifest"><link rel="icon" href="./icons/icon-192.png">
+<link rel="stylesheet" href="./styles.css">
+<title>CBAM TRACE – Fertilizers</title>
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">
-      <div class="brand-badge">CT</div>
-      <div>
-        <div class="brand-title">CBAM TRACE</div>
-        <div class="brand-sub">Fertilizers Edition · PWA</div>
-      </div>
-    </div>
-    <div class="topbar-actions">
-      <span id="sw-status" class="status-pill">• Vérification...</span>
-      <button id="btn-reset-demo" type="button" class="btn btn-ghost">Réinitialiser</button>
-    </div>
-  </header>
-
-  <div class="shell">
-    <aside class="sidebar" aria-label="Navigation principale">
-      <div class="workspace">
-        <div class="workspace-label">ESPACE DE TRAVAIL</div>
-        <div id="workspace-company" class="workspace-name">Mon entreprise</div>
-      </div>
-
-      <nav id="nav-list" class="nav-list">
-        <button type="button" class="nav-item active" data-view="dashboard">
-          <span class="nav-icon">▦</span><span>Tableau de bord</span>
-        </button>
-        <button type="button" class="nav-item" data-view="company">
-          <span class="nav-icon">▤</span><span>Entreprise &amp; site</span>
-        </button>
-        <button type="button" class="nav-item" data-view="products">
-          <span class="nav-icon">▣</span><span>Produits &amp; procédés</span>
-        </button>
-        <button type="button" class="nav-item" data-view="data">
-          <span class="nav-icon">↗</span><span>Données industrielles</span>
-        </button>
-        <button type="button" class="nav-item" data-view="evidence">
-          <span class="nav-icon">▥</span><span>Preuves documentaires</span>
-        </button>
-        <button type="button" class="nav-item" data-view="calc">
-          <span class="nav-icon">∑</span><span>Calcul carbone</span>
-        </button>
-        <button type="button" class="nav-item" data-view="audit">
-          <span class="nav-icon">✓</span><span>Audit blanc</span>
-        </button>
-        <button type="button" class="nav-item" data-view="dossier">
-          <span class="nav-icon">⇩</span><span>Dossier vérificateur</span>
-        </button>
-      </nav>
-    </aside>
-
-    <main id="app-main" class="main">
-      <!-- Views rendered dynamically by app.js -->
-    </main>
+<header class="topbar"><div class="brand"><div class="logo">CT</div><div><b>CBAM TRACE</b><small>Fertilizers Edition · PWA</small></div></div><div class="top-actions"><span id="connection" class="pill">● Vérification…</span><button id="installBtn" class="secondary" hidden>Installer l’application</button></div></header>
+<div class="shell">
+<aside class="sidebar">
+  <div class="workspace"><small>ESPACE DE TRAVAIL</small><b id="companyLabel">Mon entreprise</b></div>
+  <nav id="nav">
+    <button data-page="dashboard" class="active">▦ Tableau de bord</button>
+    <button data-page="company">▤ Entreprise & site</button>
+    <button data-page="products">▣ Produits & procédés</button>
+    <button data-page="data">↗ Données industrielles</button>
+    <button data-page="evidence">▧ Preuves documentaires</button>
+    <button data-page="calculator">∑ Calcul carbone</button>
+    <button data-page="audit">✓ Audit blanc</button>
+    <button data-page="export">⇩ Dossier vérificateur</button>
+  </nav>
+  <div class="side-note"><b>Mode local</b><p>Les données restent dans ce navigateur sur cet appareil. Exportez régulièrement une sauvegarde.</p></div>
+</aside>
+<main id="main">
+<section class="page active" id="page-dashboard">
+  <div class="page-head"><div><p class="eyebrow">VUE GÉNÉRALE</p><h1>Tableau de bord</h1><p class="muted">Suivez vos données, justificatifs et contrôles de préparation.</p></div><span class="pill green">Données stockées localement</span></div>
+  <div class="metrics">
+    <article class="metric"><span>Produits suivis</span><strong id="mProducts">0</strong><small>Produits enregistrés</small></article>
+    <article class="metric"><span>Données industrielles</span><strong id="mRecords">0</strong><small>Mesures et déclarations</small></article>
+    <article class="metric"><span>Preuves déposées</span><strong id="mEvidence">0</strong><small>Documents associés</small></article>
+    <article class="metric"><span>Données sans preuve</span><strong id="mMissing">0</strong><small>À régulariser</small></article>
   </div>
+  <div class="grid two"><article class="panel"><div class="panel-head"><h2>Émissions calculées</h2><span class="tag">Estimations</span></div><div class="big-number" id="mEmissions">0,00 <small>tCO₂e</small></div><p class="muted">Somme des calculs enregistrés dans cet espace.</p></article>
+  <article class="panel"><div class="panel-head"><h2>État de préparation</h2><span class="tag">Indicateur interne</span></div><div class="progress"><div id="readinessBar"></div></div><div class="progress-label"><b id="readiness">0 %</b><span class="muted">Couverture documentaire des données</span></div><p class="muted" id="readinessText">Ajoutez des données et leurs justificatifs.</p></article></div>
+  <article class="panel"><div class="panel-head"><h2>Derniers éléments</h2><button class="link" data-go="data">Voir les données →</button></div><div id="recent" class="empty">Aucune donnée enregistrée.</div></article>
+  <div class="notice"><b>Important – portée réglementaire</b><p>CBAM TRACE est un outil de collecte, de calcul indicatif et de préparation. Il ne remplace ni les méthodes réglementaires applicables, ni le vérificateur accrédité, ni le registre CBAM.</p></div>
+</section>
 
-  <script src="./app.js" defer></script>
-</body>
-</html>
+<section class="page" id="page-company">
+ <div class="page-head"><div><p class="eyebrow">CONFIGURATION</p><h1>Entreprise & installation</h1><p class="muted">Renseignez l'entité et le site de production suivis.</p></div></div>
+ <article class="panel"><h2>Entreprise</h2><form id="companyForm" class="form-grid">
+ <label>Raison sociale<input name="name" required placeholder="Nom de l'entreprise"></label><label>Pays<input name="country" value="Algérie"></label><label>Adresse<input name="address"></label><label>Responsable CBAM<input name="contact"></label><button class="primary">Enregistrer l'entreprise</button></form></article>
+ <article class="panel"><h2>Installation industrielle</h2><form id="siteForm" class="form-grid">
+ <label>Nom de l'installation<input name="name" required placeholder="Usine / site de production"></label><label>Localisation<input name="location"></label><label class="wide">Procédés industriels<textarea name="process" rows="2" placeholder="Ammoniac, acide nitrique, granulation…"></textarea></label><button class="primary">Ajouter l'installation</button></form><div id="sitesList"></div></article>
+</section>
+
+<section class="page" id="page-products">
+ <div class="page-head"><div><p class="eyebrow">PÉRIMÈTRE PRODUITS</p><h1>Produits & procédés</h1><p class="muted">Enregistrez les marchandises, codes CN à confirmer et routes de production.</p></div></div>
+ <article class="panel"><form id="productForm" class="form-grid">
+ <label>Produit<input name="name" required placeholder="Ex. ammoniac anhydre"></label>
+ <label>Catégorie de référence<select name="category"><option>Ammoniac</option><option>Acide nitrique</option><option>Urée</option><option>Engrais azoté / composé</option><option>Autre</option></select></label>
+ <label>Code CN / TARIC<input name="cn" placeholder="À confirmer selon le produit exact"></label>
+ <label>Route de production<input name="route" placeholder="Ex. Haber-Bosch"></label>
+ <label>Unité de production<select name="unit"><option>tonne</option><option>kg</option></select></label>
+ <label class="wide">Notes<textarea name="notes" rows="2"></textarea></label><button class="primary">Ajouter le produit</button></form><div id="productsList"></div></article>
+</section>
+
+<section class="page" id="page-data">
+ <div class="page-head"><div><p class="eyebrow">COLLECTE</p><h1>Données industrielles</h1><p class="muted">Saisissez les quantités et reliez-les aux pièces justificatives.</p></div></div>
+ <article class="panel"><form id="recordForm" class="form-grid">
+ <label>Produit<select name="productId" id="recordProduct" required></select></label>
+ <label>Période<input name="period" type="month" required></label>
+ <label>Type de donnée<select name="type"><option>Production (tonnes)</option><option>Électricité (MWh)</option><option>Gaz naturel (Nm³)</option><option>Autre combustible</option><option>Matière première / précurseur (tonnes)</option><option>Émissions directes CO₂ (t)</option><option>Émissions directes N₂O (t)</option><option>Autre</option></select></label>
+ <label>Valeur<input name="value" type="number" min="0" step="any" required></label>
+ <label>Unité<input name="unit" placeholder="tonne, MWh, Nm³…"></label><label>Source / référence<input name="source" placeholder="N° facture, compteur, registre…"></label>
+ <label class="wide">Commentaire<textarea name="note" rows="2"></textarea></label><button class="primary">Enregistrer la donnée</button></form></article>
+ <article class="panel"><div class="panel-head"><h2>Registre des données</h2><button class="secondary" id="csvBtn">Exporter CSV</button></div><div id="recordsTable"></div></article>
+</section>
+
+<section class="page" id="page-evidence">
+ <div class="page-head"><div><p class="eyebrow">TRAÇABILITÉ</p><h1>Preuves documentaires</h1><p class="muted">Chaque preuve déposée est conservée dans la base locale du navigateur et associable à une donnée.</p></div></div>
+ <article class="panel"><form id="evidenceForm" class="form-grid">
+ <label>Titre du document<input name="title" required placeholder="Facture électricité – janvier"></label>
+ <label>Type de preuve<select name="type"><option>Facture énergétique</option><option>Relevé compteur</option><option>Analyse laboratoire</option><option>Certificat d'étalonnage</option><option>Registre de production</option><option>Donnée fournisseur / précurseur</option><option>Rapport de mesure</option><option>Autre</option></select></label>
+ <label>Donnée associée<select name="recordId" id="evidenceRecord"><option value="">Non associée</option></select></label>
+ <label>Date de validité (facultatif)<input name="validUntil" type="date"></label>
+ <label class="wide">Fichier justificatif<input name="file" type="file" required accept=".pdf,.xlsx,.xls,.csv,.png,.jpg,.jpeg,.doc,.docx"></label>
+ <button class="primary">Déposer la preuve</button></form></article>
+ <article class="panel"><h2>Documents déposés</h2><div id="evidenceTable"></div></article>
+</section>
+
+<section class="page" id="page-calculator">
+ <div class="page-head"><div><p class="eyebrow">MOTEUR DE CALCUL</p><h1>Calcul des émissions</h1><p class="muted">Calcul de présélection à partir des postes saisis. Les frontières et règles sectorielles doivent être validées.</p></div></div>
+ <div class="notice warning"><b>Calcul indicatif uniquement</b><p>Ne pas utiliser ce résultat comme valeur CBAM officielle sans appliquer la méthode réglementaire sectorielle, les règles de précurseurs, d'allocation, les facteurs et PRG officiels pertinents.</p></div>
+ <article class="panel"><form id="calcForm" class="form-grid">
+ <label>Produit<select name="productId" id="calcProduct"></select></label><label>Période<input name="period" type="text" placeholder="2026"></label>
+ <label>Production (tonnes)<input name="output" type="number" min="0.000001" step="any" required></label>
+ <label>Émissions directes CO₂ (t)<input name="co2" type="number" min="0" step="any" value="0"></label>
+ <label>Émissions directes N₂O (t)<input name="n2o" type="number" min="0" step="any" value="0"></label>
+ <label>PRG N₂O (tCO₂e/t N₂O)<input name="gwp" type="number" min="0" step="any" value="273"></label>
+ <label>Électricité (MWh)<input name="mwh" type="number" min="0" step="any" value="0"></label>
+ <label>Facteur électricité (tCO₂/MWh)<input name="ef" type="number" min="0" step="any" value="0"></label>
+ <label>Émissions précurseurs (tCO₂e)<input name="precursor" type="number" min="0" step="any" value="0"></label>
+ <label>Référence méthodologique<input name="method" placeholder="Source et version des facteurs"></label>
+ <button class="primary">Calculer et enregistrer</button></form><div id="calcResult"></div></article>
+ <article class="panel"><h2>Historique des calculs</h2><div id="calculationsTable"></div></article>
+</section>
+
+<section class="page" id="page-audit">
+ <div class="page-head"><div><p class="eyebrow">CONTRÔLE QUALITÉ</p><h1>Simulation d’audit</h1><p class="muted">Détectez les lacunes documentaires et les incohérences simples avant la vérification.</p></div><button class="primary" id="runAudit">Exécuter les contrôles</button></div>
+ <div id="auditSummary" class="metrics"></div><article class="panel"><h2>Constats et actions recommandées</h2><div id="auditTable"></div></article>
+ <article class="panel"><h2>Liste de contrôle manuelle</h2><div id="manualChecks" class="checklist"></div></article>
+</section>
+
+<section class="page" id="page-export">
+ <div class="page-head"><div><p class="eyebrow">SORTIE DOCUMENTAIRE</p><h1>Dossier vérificateur</h1><p class="muted">Consolidez les informations, exportez les tableaux et imprimez le rapport préparatoire.</p></div></div>
+ <div class="grid two">
+ <article class="panel"><h2>Rapport PDF</h2><p class="muted">Ouvre un rapport imprimable. Choisissez « Enregistrer au format PDF » dans la fenêtre d’impression.</p><button class="primary" id="printReport">Générer / imprimer le rapport</button></article>
+ <article class="panel"><h2>Export des données</h2><p class="muted">Export JSON de sauvegarde complète, CSV des tableaux et pièces jointes séparément.</p><button class="secondary" id="backupBtn">Télécharger sauvegarde JSON</button><button class="secondary" id="exportAllCsv">Exporter les données CSV</button></article>
+ </div>
+ <article class="panel"><h2>Avant de transmettre au vérificateur</h2><ul class="plain-list"><li>Vérifier les codes CN/TARIC et le périmètre des produits.</li><li>Confirmer les frontières du système et la méthode de calcul applicable.</li><li>Justifier les facteurs d'émission, PRG et données des précurseurs.</li><li>Réconcilier production, consommations et stocks.</li><li>Faire examiner les constats par les responsables compétents.</li></ul><p class="muted">Cette application prépare les éléments. Elle ne produit pas une opinion de vérification accréditée.</p></article>
+</section>
+<footer>CBAM TRACE · Prototype PWA local · Les données sont stockées sur cet appareil.</footer>
+</main></div>
+<script src="./app.js"></script>
+</body></html>

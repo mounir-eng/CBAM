@@ -1,350 +1,57 @@
-const STORAGE_KEY = "cbam_trace_state_v1";
-
-const DEFAULT_STATE = {
-  view: "dashboard",
-  company: {
-    name: "Mon entreprise",
-    site: "Usine Fertilisants",
-    country: "Algérie",
-    reportingPeriod: "2026-Q4",
-    contact: ""
-  },
-  products: [],
-  industrialData: [],
-  evidence: [],
-  auditChecks: {
-    boundaries: false,
-    factors: false,
-    invoices: false,
-    calibration: false
-  }
-};
-
-function loadState() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return structuredClone(DEFAULT_STATE);
-    return { ...structuredClone(DEFAULT_STATE), ...JSON.parse(raw) };
-  } catch {
-    return structuredClone(DEFAULT_STATE);
-  }
+const DB_NAME="cbam-trace-pwa", DB_VERSION=1;
+let db, deferredInstall=null;
+const $=s=>document.querySelector(s);
+const $$=s=>[...document.querySelectorAll(s)];
+const uuid=()=>crypto.randomUUID?crypto.randomUUID():Date.now()+"-"+Math.random().toString(16).slice(2);
+function openDB(){return new Promise((resolve,reject)=>{const req=indexedDB.open(DB_NAME,DB_VERSION);req.onupgradeneeded=()=>{const d=req.result;["companies","sites","products","records","evidence","calculations"].forEach(n=>{if(!d.objectStoreNames.contains(n))d.createObjectStore(n,{keyPath:"id"})})};req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error)})}
+function store(name,mode="readonly"){return db.transaction(name,mode).objectStore(name)}
+function all(name){return new Promise((res,rej)=>{const r=store(name).getAll();r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)})}
+function put(name,obj){return new Promise((res,rej)=>{const r=store(name,"readwrite").put(obj);r.onsuccess=()=>res(obj);r.onerror=()=>rej(r.error)})}
+function del(name,id){return new Promise((res,rej)=>{const r=store(name,"readwrite").delete(id);r.onsuccess=()=>res();r.onerror=()=>rej(r.error)})}
+function esc(v=""){return String(v).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+function download(name,blob){const a=document.createElement("a"),u=URL.createObjectURL(blob);a.href=u;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(u),1500)}
+function csv(rows){if(!rows.length)return "";const keys=[...new Set(rows.flatMap(o=>Object.keys(o).filter(k=>k!=="blob")))];return [keys.join(";"),...rows.map(o=>keys.map(k=>'"'+String(o[k]??"").replace(/"/g,'""')+'"').join(";"))].join("\n")}
+async function refresh(){
+ const companies=await all("companies"),sites=await all("sites"),products=await all("products"),records=await all("records"),evidence=await all("evidence"),calcs=await all("calculations");
+ $("#companyLabel").textContent=companies.at(-1)?.name||"Mon entreprise";
+ $("#mProducts").textContent=products.length;$("#mRecords").textContent=records.length;$("#mEvidence").textContent=evidence.length;
+ const missing=records.filter(r=>!evidence.some(e=>e.recordId===r.id)).length;$("#mMissing").textContent=missing;
+ const covered=records.length?Math.round((records.length-missing)/records.length*100):0;$("#readiness").textContent=covered+"%";$("#readinessBar").style.width=covered+"%";
+ $("#readinessText").textContent=records.length?`${records.length-missing} donnée(s) avec preuve sur ${records.length}.`:"Ajoutez des données et leurs justificatifs.";
+ $("#mEmissions").innerHTML=calcs.reduce((s,x)=>s+(x.total||0),0).toLocaleString("fr-FR",{maximumFractionDigits:2})+' <small>tCO₂e</small>';
+ $("#recent").innerHTML=records.length?table(records.slice(-5).reverse().map(r=>({...r,product:products.find(p=>p.id===r.productId)?.name||"—"})),["period","product","type","value","unit"]):'<div class="empty">Aucune donnée enregistrée.</div>';
+ $("#sitesList").innerHTML=sites.length?table(sites,["name","location","process"]):"";
+ $("#productsList").innerHTML=products.length?table(products,["name","category","cn","route","unit"]):'<p class="muted">Aucun produit.</p>';
+ $("#recordProduct").innerHTML=products.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join("");
+ $("#calcProduct").innerHTML=$("#recordProduct").innerHTML;
+ $("#evidenceRecord").innerHTML='<option value="">Non associée</option>'+records.map(r=>`<option value="${r.id}">${esc(r.period)} · ${esc(r.type)} · ${esc(r.value)}</option>`).join("");
+ $("#recordsTable").innerHTML=records.length?table(records.map(r=>({...r,product:products.find(p=>p.id===r.productId)?.name||"—",proof:evidence.some(e=>e.recordId===r.id)?"Justifiée":"Sans preuve"})),["period","product","type","value","unit","proof"]):'<div class="empty">Aucune donnée.</div>';
+ $("#evidenceTable").innerHTML=evidence.length?table(evidence.map(e=>({...e,size:(e.blob?.size||0)+" octets",proofId:e.sha||"—"})),["title","type","recordId","size","validUntil"]):'<div class="empty">Aucune preuve déposée.</div>';
+ $("#calculationsTable").innerHTML=calcs.length?table(calcs,["period","productName","output","total","specific"]):'<div class="empty">Aucun calcul.</div>';
 }
-
-let state = loadState();
-
-function saveState() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-  const el = document.getElementById("workspace-company");
-  if (el) el.textContent = state.company.name || "Mon entreprise";
-}
-
-function escapeHtml(str = "") {
-  return String(str).replace(/[&<>"']/g, (m) => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
-  }[m]));
-}
-
-function computeMetrics() {
-  const evidenceIds = new Set(state.evidence.map((e) => e.id));
-  const dataWithoutEvidence = state.industrialData.filter((d) => !evidenceIds.has(d.evidenceId));
-  const totalEmissions = state.industrialData.reduce((sum, d) => {
-    const qty = Number(d.quantity) || 0;
-    const factor = Number(d.factor) || 0;
-    return sum + qty * factor;
-  }, 0);
-  const coveredCount = state.industrialData.length - dataWithoutEvidence.length;
-  const coveragePct = state.industrialData.length
-    ? Math.round((coveredCount / state.industrialData.length) * 100)
-    : 0;
-
-  return { totalEmissions, dataWithoutEvidenceCount: dataWithoutEvidence.length, coveragePct };
-}
-
-function setActiveNav(view) {
-  document.querySelectorAll(".nav-item").forEach((btn) => {
-    btn.classList.toggle("active", btn.dataset.view === view);
-  });
-}
-
-function render() {
-  state.view = state.view || "dashboard";
-  setActiveNav(state.view);
-  saveState();
-
-  const main = document.getElementById("app-main");
-  const { totalEmissions, dataWithoutEvidenceCount, coveragePct } = computeMetrics();
-
-  if (state.view === "dashboard") {
-    main.innerHTML = `
-      <div class="eyebrow">VUE GÉNÉRALE</div>
-      <div class="page-head">
-        <div>
-          <h1>Tableau de bord</h1>
-          <p>Suivez vos données, justificatifs et contrôles de préparation.</p>
-        </div>
-        <span class="badge-local">Données stockées localement</span>
-      </div>
-
-      <section class="kpi-grid">
-        <div class="card">
-          <div class="kpi-label">Produits suivis</div>
-          <div class="kpi-value">${state.products.length}</div>
-          <div class="kpi-sub">Produits enregistrés</div>
-        </div>
-        <div class="card">
-          <div class="kpi-label">Données industrielles</div>
-          <div class="kpi-value">${state.industrialData.length}</div>
-          <div class="kpi-sub">Mesures et déclarations</div>
-        </div>
-        <div class="card">
-          <div class="kpi-label">Preuves déposées</div>
-          <div class="kpi-value">${state.evidence.length}</div>
-          <div class="kpi-sub">Documents associés</div>
-        </div>
-        <div class="card">
-          <div class="kpi-label">Données sans preuve</div>
-          <div class="kpi-value">${dataWithoutEvidenceCount}</div>
-          <div class="kpi-sub">À régulariser</div>
-        </div>
-      </section>
-
-      <section class="two-col">
-        <div class="card">
-          <div class="card-head"><h2>Émissions calculées</h2><span class="pill-muted">Estimations</span></div>
-          <div class="kpi-value">${totalEmissions.toFixed(2).replace(".", ",")} <small>tCO₂e</small></div>
-          <div class="kpi-sub">Somme des calculs enregistrés dans cet espace.</div>
-        </div>
-        <div class="card">
-          <div class="card-head"><h2>État de préparation</h2><span class="pill-muted">Indicateur interne</span></div>
-          <div class="progress-track"><div class="progress-fill" style="width:${coveragePct}%"></div></div>
-          <div class="card-head" style="margin-bottom:4px">
-            <strong>${coveragePct} %</strong>
-            <span class="kpi-sub">Couverture documentaire des données</span>
-          </div>
-          <div class="kpi-sub">Ajoutez des données et leurs justificatifs.</div>
-        </div>
-      </section>
-    `;
-    return;
-  }
-
-  if (state.view === "company") {
-    const c = state.company;
-    main.innerHTML = `
-      <div class="page-head"><div><h1>Entreprise &amp; site</h1><p>Paramètres de l'installation déclarante.</p></div></div>
-      <form id="company-form" class="card form-grid">
-        <label>Nom de l'entreprise<input name="name" value="${escapeHtml(c.name)}" required /></label>
-        <label>Site / Usine<input name="site" value="${escapeHtml(c.site)}" required /></label>
-        <label>Pays<input name="country" value="${escapeHtml(c.country)}" required /></label>
-        <label>Période de déclaration<input name="reportingPeriod" value="${escapeHtml(c.reportingPeriod)}" required /></label>
-        <label style="grid-column:1/-1">Contact référent<input name="contact" value="${escapeHtml(c.contact)}" /></label>
-        <div style="grid-column:1/-1"><button class="btn btn-primary" type="submit">Enregistrer</button></div>
-      </form>
-    `;
-    document.getElementById("company-form").addEventListener("submit", (e) => {
-      e.preventDefault();
-      const fd = new FormData(e.target);
-      state.company = Object.fromEntries(fd.entries());
-      saveState();
-      alert("Informations enregistrées.");
-    });
-    return;
-  }
-
-  if (state.view === "products") {
-    main.innerHTML = `
-      <div class="page-head"><div><h1>Produits &amp; procédés</h1><p>Codes NC fertilisants et voies de production.</p></div></div>
-      <form id="product-form" class="card form-grid">
-        <label>Produit<input name="name" placeholder="Ex. Ammonitrate" required /></label>
-        <label>Code NC<input name="cnCode" placeholder="Ex. 3102 30" required /></label>
-        <label>Procédé<input name="route" placeholder="Ex. Haber-Bosch / Acide nitrique" required /></label>
-        <label>Unité<select name="unit"><option value="t">Tonnes (t)</option><option value="kg">Kilogrammes (kg)</option></select></label>
-        <div style="grid-column:1/-1"><button class="btn btn-primary" type="submit">Ajouter le produit</button></div>
-      </form>
-      <div class="card" style="margin-top:16px">
-        <h2>Catalogue (${state.products.length})</h2>
-        <table class="table">
-          <thead><tr><th>Produit</th><th>Code NC</th><th>Procédé</th><th>Unité</th><th></th></tr></thead>
-          <tbody>
-            ${state.products.map((p) => `
-              <tr>
-                <td>${escapeHtml(p.name)}</td><td>${escapeHtml(p.cnCode)}</td>
-                <td>${escapeHtml(p.route)}</td><td>${escapeHtml(p.unit)}</td>
-                <td><button class="btn btn-sm" data-del-product="${p.id}">Supprimer</button></td>
-              </tr>
-            `).join("") || `<tr><td colspan="5">Aucun produit enregistré.</td></tr>`}
-          </tbody>
-        </table>
-      </div>
-    `;
-    document.getElementById("product-form").addEventListener("submit", (e) => {
-      e.preventDefault();
-      const fd = new FormData(e.target);
-      state.products.push({ id: crypto.randomUUID(), ...Object.fromEntries(fd.entries()) });
-      render();
-    });
-    main.querySelectorAll("[data-del-product]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        state.products = state.products.filter((p) => p.id !== btn.dataset.delProduct);
-        render();
-      });
-    });
-    return;
-  }
-
-  if (state.view === "data") {
-    main.innerHTML = `
-      <div class="page-head"><div><h1>Données industrielles</h1><p>Activités, intrants et facteurs d'émission associés.</p></div></div>
-      <form id="data-form" class="card form-grid">
-        <label>Libellé<input name="label" placeholder="Ex. Gaz naturel procédé" required /></label>
-        <label>Quantité<input name="quantity" type="number" step="0.01" required /></label>
-        <label>Facteur (tCO₂e / unité)<input name="factor" type="number" step="0.001" value="2.0" required /></label>
-        <label>Preuve associée
-          <select name="evidenceId">
-            <option value="">— Aucune preuve —</option>
-            ${state.evidence.map((ev) => `<option value="${ev.id}">${escapeHtml(ev.title)}</option>`).join("")}
-          </select>
-        </label>
-        <div style="grid-column:1/-1"><button class="btn btn-primary" type="submit">Enregistrer la mesure</button></div>
-      </form>
-      <div class="card" style="margin-top:16px">
-        <h2>Mesures (${state.industrialData.length})</h2>
-        <table class="table">
-          <thead><tr><th>Libellé</th><th>Quantité</th><th>Facteur</th><th>Émissions</th><th>Preuve</th></tr></thead>
-          <tbody>
-            ${state.industrialData.map((d) => {
-              const ev = state.evidence.find((x) => x.id === d.evidenceId);
-              const em = (Number(d.quantity) || 0) * (Number(d.factor) || 0);
-              return `<tr>
-                <td>${escapeHtml(d.label)}</td><td>${d.quantity}</td><td>${d.factor}</td>
-                <td>${em.toFixed(2)} tCO₂e</td><td>${ev ? escapeHtml(ev.title) : "Manquante"}</td>
-              </tr>`;
-            }).join("") || `<tr><td colspan="5">Aucune donnée enregistrée.</td></tr>`}
-          </tbody>
-        </table>
-      </div>
-    `;
-    document.getElementById("data-form").addEventListener("submit", (e) => {
-      e.preventDefault();
-      const fd = new FormData(e.target);
-      state.industrialData.push({ id: crypto.randomUUID(), ...Object.fromEntries(fd.entries()) });
-      render();
-    });
-    return;
-  }
-
-  if (state.view === "evidence") {
-    main.innerHTML = `
-      <div class="page-head"><div><h1>Preuves documentaires</h1><p>Références de factures, certificats et relevés.</p></div></div>
-      <form id="ev-form" class="card form-grid">
-        <label>Titre / Référence<input name="title" placeholder="Ex. Facture gaz Q4" required /></label>
-        <label>Type<select name="type"><option>Facture</option><option>Certificat</option><option>Rapport labo</option></select></label>
-        <div style="grid-column:1/-1"><button class="btn btn-primary" type="submit">Ajouter la preuve</button></div>
-      </form>
-      <div class="card" style="margin-top:16px">
-        <h2>Documents (${state.evidence.length})</h2>
-        <table class="table">
-          <thead><tr><th>Référence</th><th>Type</th></tr></thead>
-          <tbody>
-            ${state.evidence.map((ev) => `<tr><td>${escapeHtml(ev.title)}</td><td>${escapeHtml(ev.type)}</td></tr>`).join("")
-              || `<tr><td colspan="2">Aucune preuve déposée.</td></tr>`}
-          </tbody>
-        </table>
-      </div>
-    `;
-    document.getElementById("ev-form").addEventListener("submit", (e) => {
-      e.preventDefault();
-      const fd = new FormData(e.target);
-      state.evidence.push({ id: crypto.randomUUID(), ...Object.fromEntries(fd.entries()) });
-      render();
-    });
-    return;
-  }
-
-  if (state.view === "calc") {
-    main.innerHTML = `
-      <div class="page-head"><div><h1>Calcul carbone</h1><p>Synthèse des émissions calculées à partir des données industrielles.</p></div></div>
-      <div class="card">
-        <div class="kpi-label">Total estimé</div>
-        <div class="kpi-value">${totalEmissions.toFixed(2)} tCO₂e</div>
-        <p class="kpi-sub">Couverture documentaire : ${coveragePct} % (${state.industrialData.length - dataWithoutEvidenceCount}/${state.industrialData.length} lignes justifiées).</p>
-      </div>
-    `;
-    return;
-  }
-
-  if (state.view === "audit") {
-    const items = [
-      ["boundaries", "Périmètre installation et flux CBAM vérifiés"],
-      ["factors", "Facteurs d'émission et pouvoirs calorifiques documentés"],
-      ["invoices", "Factures et compteurs reliés aux données industrielles"],
-      ["calibration", "Certificats d'étalonnage des instruments à jour"]
-    ];
-    main.innerHTML = `
-      <div class="page-head"><div><h1>Audit blanc</h1><p>Contrôles internes avant vérification tierce.</p></div></div>
-      <div class="card">
-        <ul class="checklist">
-          ${items.map(([k, label]) => `
-            <li>
-              <input type="checkbox" data-audit="${k}" ${state.auditChecks[k] ? "checked" : ""} />
-              <span>${label}</span>
-            </li>
-          `).join("")}
-        </ul>
-      </div>
-    `;
-    main.querySelectorAll("[data-audit]").forEach((cb) => {
-      cb.addEventListener("change", () => {
-        state.auditChecks[cb.dataset.audit] = cb.checked;
-        saveState();
-      });
-    });
-    return;
-  }
-
-  // dossier
-  main.innerHTML = `
-    <div class="page-head"><div><h1>Dossier vérificateur</h1><p>Export JSON de l'espace de travail pour revue ou archivage.</p></div></div>
-    <div class="card">
-      <button id="btn-export-json" class="btn btn-primary" type="button">Télécharger le dossier JSON</button>
-      <pre id="dossier-preview" style="margin-top:16px;background:#f8fafc;padding:14px;border-radius:8px;overflow:auto;max-height:360px">${escapeHtml(JSON.stringify(state, null, 2))}</pre>
-    </div>
-  `;
-  document.getElementById("btn-export-json").addEventListener("click", () => {
-    const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `cbam-dossier-${state.company.reportingPeriod || "export"}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-  });
-}
-
-document.getElementById("nav-list").addEventListener("click", (e) => {
-  const btn = e.target.closest(".nav-item");
-  if (!btn) return;
-  state.view = btn.dataset.view;
-  render();
-});
-
-document.getElementById("btn-reset-demo").addEventListener("click", () => {
-  if (!confirm("Réinitialiser toutes les données locales ?")) return;
-  state = structuredClone(DEFAULT_STATE);
-  localStorage.removeItem(STORAGE_KEY);
-  render();
-});
-
-if ("serviceWorker" in navigator) {
-  window.addEventListener("load", async () => {
-    const statusEl = document.getElementById("sw-status");
-    try {
-      await navigator.serviceWorker.register("./sw.js");
-      statusEl.textContent = "• PWA prête";
-    } catch {
-      statusEl.textContent = "• Mode local";
-    }
-  });
-}
-
-render();
+function table(rows,cols){return `<div class="table-wrap"><table><thead><tr>${cols.map(c=>`<th>${esc(c)}</th>`).join("")}</tr></thead><tbody>${rows.map(r=>`<tr>${cols.map(c=>`<td>${esc(r[c]??"—")}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`}
+function nav(page){$$(".page").forEach(p=>p.classList.toggle("active",p.id==="page-"+page));$$("#nav button").forEach(b=>b.classList.toggle("active",b.dataset.page===page));window.scrollTo(0,0)}
+$("#nav").addEventListener("click",e=>{const b=e.target.closest("[data-page]");if(b)nav(b.dataset.page)});
+document.addEventListener("click",e=>{const b=e.target.closest("[data-go]");if(b)nav(b.dataset.go)});
+$("#companyForm").addEventListener("submit",async e=>{e.preventDefault();const f=new FormData(e.target);await put("companies",{id:uuid(),name:f.get("name"),country:f.get("country"),address:f.get("address"),contact:f.get("contact")});e.target.reset();await refresh();alert("Entreprise enregistrée.")});
+$("#siteForm").addEventListener("submit",async e=>{e.preventDefault();const f=new FormData(e.target);await put("sites",{id:uuid(),name:f.get("name"),location:f.get("location"),process:f.get("process")});e.target.reset();await refresh();alert("Installation ajoutée.")});
+$("#productForm").addEventListener("submit",async e=>{e.preventDefault();const f=new FormData(e.target);await put("products",{id:uuid(),name:f.get("name"),category:f.get("category"),cn:f.get("cn"),route:f.get("route"),unit:f.get("unit"),notes:f.get("notes")});e.target.reset();await refresh();alert("Produit ajouté.")});
+$("#recordForm").addEventListener("submit",async e=>{e.preventDefault();const f=new FormData(e.target);await put("records",{id:uuid(),productId:f.get("productId"),period:f.get("period"),type:f.get("type"),value:Number(f.get("value")),unit:f.get("unit"),source:f.get("source"),note:f.get("note"),createdAt:new Date().toISOString()});e.target.reset();await refresh();alert("Donnée enregistrée. Associez-lui une preuve.")});
+async function sha256(buf){const h=await crypto.subtle.digest("SHA-256",buf);return [...new Uint8Array(h)].map(b=>b.toString(16).padStart(2,"0")).join("")}
+$("#evidenceForm").addEventListener("submit",async e=>{e.preventDefault();const f=new FormData(e.target),file=f.get("file");if(!file?.size)return;const blob=file.slice(0,file.size,file.type),sha=await sha256(await blob.arrayBuffer());await put("evidence",{id:uuid(),title:f.get("title"),type:f.get("type"),recordId:f.get("recordId")||null,validUntil:f.get("validUntil"),fileName:file.name,mime:file.type,blob,sha,uploadedAt:new Date().toISOString()});e.target.reset();await refresh();alert("Preuve enregistrée dans le stockage local.")});
+$("#calcForm").addEventListener("submit",async e=>{e.preventDefault();const f=new FormData(e.target),n=Object.fromEntries(["output","co2","n2o","gwp","mwh","ef","precursor"].map(k=>[k,Number(f.get(k)||0)]));if(n.output<=0)return alert("La production doit être supérieure à zéro.");const directN2O=n.n2o*n.gwp,indirect=n.mwh*n.ef,total=n.co2+directN2O+indirect+n.precursor;const p=(await all("products")).find(x=>x.id===f.get("productId"));const obj={id:uuid(),period:f.get("period"),productId:f.get("productId"),productName:p?.name||"",output:n.output,total,specific:total/n.output,method:f.get("method"),detail:{directCO2:n.co2,directN2O_CO2e:directN2O,electricity:indirect,precursors:n.precursor},createdAt:new Date().toISOString()};await put("calculations",obj);$("#calcResult").innerHTML=`<div class="notice"><b>Résultat indicatif : ${total.toFixed(3)} tCO₂e</b><p>Intensité : ${(total/n.output).toFixed(5)} tCO₂e/t. Contrôlez les règles sectorielles avant usage.</p></div>`;await refresh()});
+async function audit(){const [records,evidence,products]=await Promise.all([all("records"),all("evidence"),all("products")]);let a=[];records.forEach(r=>{if(!evidence.some(e=>e.recordId===r.id))a.push({level:"Élevé",item:r.type+" · "+r.period,issue:"Aucune preuve associée",action:"Déposer la facture, l'analyse, le relevé ou le registre correspondant."});if(r.value<0)a.push({level:"Critique",item:r.type,issue:"Valeur négative",action:"Vérifier la saisie."})});const seen={};records.forEach(r=>{let k=[r.productId,r.period,r.type].join("|");seen[k]=(seen[k]||0)+1});Object.entries(seen).filter(([k,v])=>v>1).forEach(([k,v])=>a.push({level:"À examiner",item:k,issue:v+" enregistrements similaires",action:"Confirmer l'absence de doublon."}));evidence.forEach(e=>{if(e.validUntil&&e.validUntil<new Date().toISOString().slice(0,10))a.push({level:"Élevé",item:e.title,issue:"Validité échue",action:"Mettre à jour ou confirmer la pertinence du document."})});return a}
+$("#runAudit").addEventListener("click",async()=>{const a=await audit();$("#auditSummary").innerHTML=`<article class="metric"><span>Constats</span><strong>${a.length}</strong></article><article class="metric"><span>Critiques</span><strong>${a.filter(x=>x.level==="Critique").length}</strong></article><article class="metric"><span>Élevés</span><strong>${a.filter(x=>x.level==="Élevé").length}</strong></article><article class="metric"><span>À examiner</span><strong>${a.filter(x=>x.level==="À examiner").length}</strong></article>`;$("#auditTable").innerHTML=a.length?table(a,["level","item","issue","action"]):'<p class="good">Aucun constat automatique détecté par les contrôles disponibles.</p>'});
+const manual=["Périmètre de l’installation et procédés documentés","Plan de surveillance disponible et à jour","Facteurs d’émission et PRG justifiés par une source","Production réconciliée avec les registres","Précurseurs pertinents identifiés et documentés","Émissions de N₂O évaluées pour les procédés concernés","Instruments de mesure et étalonnages contrôlés","Allocation des émissions documentée","Données fournisseurs vérifiées"];
+$("#manualChecks").innerHTML=manual.map((x,i)=>`<label><input type="checkbox" id="m${i}">${esc(x)}</label>`).join("");
+$("#csvBtn").addEventListener("click",async()=>download("cbam-trace-donnees.csv",new Blob([csv(await all("records"))],{type:"text/csv;charset=utf-8"})));
+$("#exportAllCsv").addEventListener("click",async()=>{const r=await all("records");download("cbam-trace-donnees.csv",new Blob([csv(r)],{type:"text/csv;charset=utf-8"}))});
+$("#backupBtn").addEventListener("click",async()=>{const names=["companies","sites","products","records","evidence","calculations"],out={schema:"cbam-trace-backup-v1",createdAt:new Date().toISOString(),data:{}};for(const n of names){out.data[n]=await all(n);if(n==="evidence")out.data[n]=out.data[n].map(e=>({...e,blobBase64:await blobToBase64(e.blob),blob:undefined}))}download("CBAM_TRACE_sauvegarde.json",new Blob([JSON.stringify(out)],{type:"application/json"}))});
+function blobToBase64(blob){return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(blob)})}
+$("#printReport").addEventListener("click",async()=>{const [co,sites,products,records,evidence,calcs,a]=await Promise.all([all("companies"),all("sites"),all("products"),all("records"),all("evidence"),all("calculations"),audit()]);const w=window.open("","_blank");if(!w)return alert("Autorisez les fenêtres contextuelles pour générer le rapport.");w.document.write(`<html><head><title>Rapport CBAM TRACE</title><style>body{font:12px Arial;padding:28px;color:#172b3a}h1{color:#12324a}table{border-collapse:collapse;width:100%;margin:12px 0}td,th{border:1px solid #bbb;padding:6px;text-align:left}th{background:#eee}.muted{color:#555}</style></head><body><h1>CBAM TRACE – Dossier préparatoire</h1><p>Généré le ${new Date().toLocaleString("fr-FR")}</p><p><b>Entreprise :</b> ${esc(co.at(-1)?.name||"Non renseignée")}</p><p><b>Sites :</b> ${sites.length} · <b>Produits :</b> ${products.length} · <b>Données :</b> ${records.length} · <b>Preuves :</b> ${evidence.length}</p><h2>Données industrielles</h2>${htmlTable(records,["period","type","value","unit","source"])}<h2>Preuves</h2>${htmlTable(evidence.map(e=>({title:e.title,type:e.type,recordId:e.recordId,sha:e.sha,validUntil:e.validUntil})),["title","type","recordId","sha","validUntil"])}<h2>Calculs indicatifs</h2>${htmlTable(calcs,["period","productName","output","total","specific"])}<h2>Constats automatiques</h2>${htmlTable(a,["level","item","issue","action"])}<p class="muted">Document préparatoire généré par CBAM TRACE. Ne constitue pas une vérification accréditée ni une déclaration officielle.</p><script>window.onload=()=>window.print()</script></body></html>`);w.document.close()});
+function htmlTable(rows,cols){return rows.length?`<table><tr>${cols.map(c=>`<th>${esc(c)}</th>`).join("")}</tr>${rows.map(r=>`<tr>${cols.map(c=>`<td>${esc(r[c]??"")}</td>`).join("")}</tr>`).join("")}</table>`:"<p>Aucun élément.</p>"}
+window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();deferredInstall=e;$("#installBtn").hidden=false});
+$("#installBtn").addEventListener("click",async()=>{if(!deferredInstall)return;deferredInstall.prompt();await deferredInstall.userChoice;deferredInstall=null;$("#installBtn").hidden=true});
+function updateConnection(){const online=navigator.onLine;$("#connection").textContent=online?"● En ligne":"● Hors ligne";$("#connection").className="pill "+(online?"green":"")}
+window.addEventListener("online",updateConnection);window.addEventListener("offline",updateConnection);
+(async()=>{db=await openDB();await refresh();updateConnection();if("serviceWorker" in navigator)navigator.serviceWorker.register("./sw.js").catch(console.error)})().catch(e=>alert("Erreur d'initialisation locale : "+e.message));
